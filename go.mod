@@ -40,7 +40,7 @@ require (
 	github.com/libdns/porkbun v1.1.0
 	github.com/libdns/powerdns v0.1.4
 	github.com/libdns/rfc2136 v1.0.1
-	github.com/mholt/acmez/v3 v3.1.7
+	github.com/mholt/acmez/v3 v3.2.0
 	github.com/miekg/dns v1.1.74
 	github.com/oapi-codegen/nullable v1.2.0
 	github.com/oapi-codegen/runtime v1.10.0
@@ -95,7 +95,7 @@ require (
 	// go get modernc.org/libc@v1.55.3 modernc.org/sqlite@v1.33.1
 	modernc.org/sqlite v1.64.0
 	pgregory.net/rapid v1.3.0
-	tailscale.com v1.107.0-pre.0.20261221195949-d8f26741e3e1
+	tailscale.com v1.107.0-pre.0.20261223010419-71dd0c84df5f
 	tailscale.com/client/tailscale/v2 v2.13.0
 	zombiezen.com/go/postgrestest v1.0.1
 )
