@@ -122,3 +122,51 @@ paths, including statsviz. `/metrics` accepts any Host.
     ```
 
     Access the debug interface on your device by opening `http://<IP_OF_HEADSCALE>:9090/debug/` in your web browser.
+
+### Grafana dashboard
+
+Headscale makes a [Grafana](https://grafana.com) dashboard for its metrics. The top answers two questions: what do
+users feel (how fast changes reach nodes, whether logins and the API work), and how much headroom is left (CPU, memory,
+file descriptors, the write queue). Below it, the capacity row shows what each connected node costs, to size the server.
+The rows further down are for finding why: map updates, sessions, HTTP, the node store, the process, the Go runtime and
+the host, from [node_exporter](https://github.com/prometheus/node_exporter).
+
+Metrics change between versions, so the dashboard comes from the `headscale` you run. There is no file to download:
+
+```console
+headscale generate grafana-dashboard > headscale.json
+```
+
+Put this command in the script that upgrades Headscale, so the dashboard follows every upgrade. It needs no server and
+no configuration.
+
+Import the file in Grafana (Dashboards → New → Import), or put it in a directory that Grafana provisions dashboards
+from. It is in Grafana's classic JSON model.
+Select the Prometheus data source, the job and the Headscale server at the top; with several servers in one Prometheus,
+switch between them there. Each panel's info icon says what it shows and what to do when it looks wrong.
+
+With Nix, the flake has the file as `packages.<system>.grafanaDashboards`:
+
+```nix
+services.grafana.provision.dashboards.settings.providers = [
+  { options.path = inputs.headscale.packages.${pkgs.stdenv.hostPlatform.system}.grafanaDashboards; }
+];
+```
+
+### Prometheus alert rules
+
+Headscale also makes the alert rules that go with the dashboard. Most rules name the panel that charts what they watch,
+and fire where that panel draws its red line. The dashboard's Alerts panel shows the rules that fire. Give the scrape job of your Headscale servers:
+
+```console
+headscale generate prometheus-rules --job headscale > headscale.rules.yaml
+```
+
+Load the file with `rule_files` in the Prometheus configuration. The rules for the job `headscale` are also
+[here](prometheus-rules.yaml). With Nix, the flake makes the file for a job:
+
+```nix
+services.prometheus.ruleFiles = [
+  (inputs.headscale.lib.prometheusRules { inherit pkgs; job = "headscale"; })
+];
+```

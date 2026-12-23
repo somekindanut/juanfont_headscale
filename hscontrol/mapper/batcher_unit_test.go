@@ -536,11 +536,11 @@ func TestPendingBacklogCollapsesToCurrentState(t *testing.T) {
 	nc.collapsePendingToFull(
 		[]change.Change{change.PingNode(id, &tailcfg.PingRequest{URL: "https://new"})},
 	)
-	nc.prependPending(pending...)
+	nc.prependPending(time.Time{}, pending...)
 	pending = nc.drainPending()
 	require.Len(t, pending, 5)
 	require.True(t, pending[0].IsFull())
-	nc.prependPending(pending...)
+	nc.prependPending(time.Time{}, pending...)
 	b.processBatchedChanges()
 	require.Eventually(
 		t,
@@ -609,6 +609,9 @@ func TestBatcherSlowConsumerRetriesInOrder(t *testing.T) {
 	}
 
 	b.AddWork(change.PingNode(otherID, &tailcfg.PingRequest{URL: "https://other"}))
+
+	queued := nc.waitingSince()
+	require.False(t, queued.IsZero())
 	b.processBatchedChanges()
 
 	// Requeuing at the first blocked change costs one send window; waiting on
@@ -647,6 +650,19 @@ func TestBatcherSlowConsumerRetriesInOrder(t *testing.T) {
 		require.Equal(t, 2, nc.getActiveConnectionCount())
 
 		resp := expectReceive(t, slow, "every queued change must reach the slow session")
+		if i < 8 {
+			require.True(
+				t,
+				queued.Equal(nc.waitingSince()),
+				"a partly delivered bundle keeps its start",
+			)
+			require.GreaterOrEqual(
+				t,
+				oldestWaiting(b, queued.Add(time.Minute)),
+				time.Minute,
+			)
+		}
+
 		if i == 0 {
 			require.Equal(t, []tailcfg.NodeID{999}, resp.PeersRemoved)
 		} else {
@@ -657,6 +673,8 @@ func TestBatcherSlowConsumerRetriesInOrder(t *testing.T) {
 
 	_, tracked = nc.lastSentPeers.Load(999)
 	require.False(t, tracked, "delivered removal must update peer tracking")
+	require.True(t, nc.waitingSince().IsZero(), "nothing waits once all is delivered")
+	require.Zero(t, oldestWaiting(b, time.Now()))
 	require.Empty(t, nc.drainPending())
 	require.Zero(t, b.workErrors.Load())
 }
@@ -844,7 +862,10 @@ func TestPendingFullAbsorbsRetriedPingPrefix(t *testing.T) {
 	nc.collapsePendingToFull(
 		[]change.Change{change.PingNode(1, &tailcfg.PingRequest{URL: "https://new"})},
 	)
-	nc.prependPending(change.PingNode(1, &tailcfg.PingRequest{URL: "https://old"}))
+	nc.prependPending(
+		time.Time{},
+		change.PingNode(1, &tailcfg.PingRequest{URL: "https://old"}),
+	)
 	nc.appendPending(change.NodeOnline(2))
 
 	pending := nc.drainPending()
@@ -2168,4 +2189,28 @@ func TestEmptyMapResponse(t *testing.T) {
 			assert.Equal(t, tt.want, emptyMapResponse(&tt.resp))
 		})
 	}
+}
+
+// The update delay clock starts at the oldest change still pending: a
+// retried bundle keeps its start, and a drain stops the clock.
+func TestPendingSinceIsOldestPending(t *testing.T) {
+	nc := newMultiChannelNodeConn(1, nil)
+	ping := change.PingNode(1, &tailcfg.PingRequest{URL: "https://x"})
+
+	before := time.Now()
+
+	nc.appendPending(ping)
+	p, since := nc.drainPendingSince()
+	require.Len(t, p, 1)
+	require.False(t, since.Before(before))
+
+	_, since = nc.drainPendingSince()
+	require.True(t, since.IsZero(), "empty pending has no start")
+
+	old := before.Add(-time.Minute)
+
+	nc.appendPending(ping)
+	nc.prependPending(old, ping)
+	_, since = nc.drainPendingSince()
+	require.Equal(t, old, since)
 }
